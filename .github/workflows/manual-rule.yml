@@ -1,0 +1,47 @@
+name: PMD rule verification
+run-name: "Rule tests #${{ inputs.issue }} on Linux"
+on:
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Change to verify
+        required: true
+        type: choice
+        options:
+          - '7476'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Select reviewed commit
+        id: source
+        env:
+          ISSUE: ${{ inputs.issue }}
+        run: |
+          case "$ISSUE" in
+            7476) sha=2bfeeca57d1bcd8a6a5129a80054d8e5ef3e4b44 ;;
+            *) exit 1 ;;
+          esac
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Verifying $sha" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify source and run tests
+        env:
+          SHA: ${{ steps.source.outputs.sha }}
+          MAVEN_OPTS: -Xmx3g -Xss8m
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          echo "Testing $(git rev-parse HEAD)"
+          ./mvnw -B -ntp -pl pmd-java -am -Dtest=UnnecessaryLiteralConversionTest -Dsurefire.failIfNoSpecifiedTests=false test
+          grep -q 'Tests run: 8, Failures: 0, Errors: 0, Skipped: 0' pmd-java/target/surefire-reports/UnnecessaryLiteralConversionTest.txt
+
