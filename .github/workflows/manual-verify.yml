@@ -1,0 +1,48 @@
+name: Manual verification
+run-name: "Verify #${{ inputs.issue }} on Linux"
+on:
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Change to verify
+        required: true
+        type: choice
+        options:
+          - '7476'
+          - '7461'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Select reviewed commit
+        id: source
+        env:
+          ISSUE: ${{ inputs.issue }}
+        run: |
+          case "$ISSUE" in
+            7476) sha=35ba95e7f257f2134a8054436979b40f0af3e82d ;;
+            7461) sha=9c5e860fb334200c3836eefb31bdb5e30d4e6f71 ;;
+            *) exit 1 ;;
+          esac
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Verifying $sha" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify source and run tests
+        env:
+          SHA: ${{ steps.source.outputs.sha }}
+          MAVEN_OPTS: -Xmx3g -Xss8m
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          echo "Testing $(git rev-parse HEAD)"
+          ./mvnw -B -ntp -T 2 -fae -DforkCount=1 clean verify
+
