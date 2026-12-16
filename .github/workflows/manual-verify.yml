@@ -1,0 +1,27 @@
+name: Manual verification
+run-name: "PMD #5103 · JDK 21 · 6efb24ca full"
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SOURCE_SHA: 6efb24ca2c09c89d36058b66dc75fa7ae89775ac
+      MAVEN_OPTS: -Xmx3g -Xss8m
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify source and run tests
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          echo "Testing $SOURCE_SHA"
+          ./mvnw -B -ntp -T 2 -fae -DforkCount=1 clean verify
