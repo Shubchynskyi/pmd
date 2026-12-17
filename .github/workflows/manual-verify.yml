@@ -1,0 +1,73 @@
+name: Manual verification
+run-name: 'PMD #5103 compile only - 6efb24ca'
+on:
+  workflow_dispatch:
+permissions:
+  contents: read # to fetch code (actions/checkout)
+
+env:
+  LANG: 'en_US.UTF-8'
+  WGETRC: ${{ github.workspace }}/.ci/files/wgetrc
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          ref: 6efb24ca2c09c89d36058b66dc75fa7ae89775ac
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "6efb24ca2c09c89d36058b66dc75fa7ae89775ac"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 #v6.3.0
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 #v6.1.0
+        with:
+          key: maven-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-
+          path: .m2/repository
+          enableCrossOsArchive: true
+      - name: Fast Build with Maven
+        run: |
+          ./mvnw --show-version --errors --batch-mode \
+            -Dmaven.repo.local=.m2/repository \
+            verify -PfastSkip -DskipTests -DskipITs -Dcyclonedx.skip=false \
+            deploy:deploy -DaltDeploymentRepository="dogfood::file://$(pwd)/target/staging"
+      - name: Cleanup local repository
+        run: |
+          # Cleanup local repository to not poison the shared cache with our SNAPSHOTS of the current build.
+          # Some information is stored in maven-metadata-*.xml files which tells maven which
+          # version exactly is available in the staging repo. But if we rerun the build using the
+          # older cache, it points to the old staging versions, which are not available anymore.
+          find .m2/repository/net/sourceforge/pmd -type d -name "*-SNAPSHOT" -and -not -path "*/pmd-designer/*" -print0 | xargs -0 rm -vrf
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 #v7.0.2
+        with:
+          name: compile-artifact
+          if-no-files-found: error
+          path: |
+            */target
+            */*/target
+            !pmd-dist/target/pmd-dist-*-bin.zip
+            !pmd-dist/target/pmd-dist-*-src.zip
+            !pmd-dist/target/pmd-*-cyclonedx.xml
+            !pmd-dist/target/pmd-*-cyclonedx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 #v7.0.2
+        with:
+          name: staging-repository
+          if-no-files-found: error
+          path: target/staging
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 #v7.0.2
+        with:
+          name: dist-artifact
+          if-no-files-found: error
+          path: |
+            pmd-dist/target/pmd-dist-*-bin.zip
+            pmd-dist/target/pmd-dist-*-src.zip
+            pmd-dist/target/pmd-*-cyclonedx.xml
+            pmd-dist/target/pmd-*-cyclonedx.json
+
