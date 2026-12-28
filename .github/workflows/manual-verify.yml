@@ -1,0 +1,41 @@
+name: Manual verification
+run-name: "PMD #7523 Apex rule tests / 0f1e22d6"
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'Shubchynskyi/pmd'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SOURCE_SHA: 0f1e22d6354d02ad794628b7f2d4deaa33fb1c3d
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Run Apex rule tests
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test -z "$(git status --porcelain)"
+          echo "Testing $SOURCE_SHA"
+          ./mvnw -B -ntp -pl pmd-apex -am test -Dtest=AvoidNonExistentAnnotationsTest -Dsurefire.failIfNoSpecifiedTests=false
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          report = Path("pmd-apex/target/surefire-reports/TEST-AvoidNonExistentAnnotationsTest.xml")
+          suite = ET.parse(report).getroot()
+          totals = {k: int(suite.get(k, 0)) for k in ("tests", "skipped", "errors", "failures")}
+          line = f"Source {os.environ['SOURCE_SHA']}: {totals}"
+          print(line)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              print(line, file=out)
+          assert totals == dict(tests=12, skipped=0, errors=0, failures=0)
+          PY
